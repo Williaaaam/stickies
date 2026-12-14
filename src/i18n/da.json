@@ -1,0 +1,9 @@
+{
+  "Write a note...": "Skriv en note...",
+  "New sticky note": "Ny klistermærkenote",
+  "Change color": "Skift farve",
+  "Delete note": "Slet note",
+  "Click anywhere to stick • Esc to cancel": "Klik hvor som helst for at sætte fast • Esc for at annullere",
+  "Peeling a new note...": "Trækker en ny note af...",
+  "%n notes": { "one": "%n note", "other": "%n noter" }
+}

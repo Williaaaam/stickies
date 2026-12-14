@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Stickies
+Name[da]=Klistersedler
+Comment=Desktop sticky notes that stay on your background
+Comment[da]=Klistersedler der bliver på dit skrivebord
+Exec=stickies
+Icon=stickies
+Terminal=false
+Categories=Utility;
+StartupWMClass=stickies
