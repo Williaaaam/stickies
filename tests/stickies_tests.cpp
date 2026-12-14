@@ -155,6 +155,9 @@ private slots:
 
     void themeFollowsHyprlandRounding()
     {
+#ifdef Q_OS_WIN
+        QSKIP("Hyprland rounding is Linux-only");
+#endif
         QTemporaryDir dir;
         const QString response = dir.filePath("response.json"), command = dir.filePath("hyprctl");
         write(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n");

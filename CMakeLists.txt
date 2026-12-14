@@ -13,6 +13,16 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2 Network)
 
+# Xcode 26+ removed the deprecated AGL framework; strip it if an older Qt
+# WrapOpenGL target still lists it.
+if(APPLE AND TARGET WrapOpenGL::WrapOpenGL)
+    get_target_property(_wrap_opengl_libs WrapOpenGL::WrapOpenGL INTERFACE_LINK_LIBRARIES)
+    if(_wrap_opengl_libs)
+        list(REMOVE_ITEM _wrap_opengl_libs "-framework AGL")
+        set_target_properties(WrapOpenGL::WrapOpenGL PROPERTIES INTERFACE_LINK_LIBRARIES "${_wrap_opengl_libs}")
+    endif()
+endif()
+
 set(STICKIES_SOURCES
     src/main.cpp
     src/backend.cpp
