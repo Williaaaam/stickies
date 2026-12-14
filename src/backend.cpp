@@ -205,13 +205,33 @@ void Backend::setPlacingColor(const QString &color) {
     emit placingColorChanged();
 }
 
-void Backend::startPlacing(const QString &color) {
-    if (!color.isEmpty())
-        setPlacingColor(color);
-    if (!m_placing) {
-        m_placing = true;
-        emit placingChanged();
+void Backend::startPlacing(const QString &color, const QString &sourceNoteId) {
+    // Peel directly from the specified note, or from the first existing note on
+    // the desktop when one exists. Fall back to the center pad only when empty.
+    const StickyNoteData *origin = nullptr;
+    if (!sourceNoteId.isEmpty()) {
+        const int idx = m_model.indexOfId(sourceNoteId);
+        if (idx >= 0)
+            origin = &m_model.items().at(idx);
     }
+    if (!origin && !m_model.items().isEmpty())
+        origin = &m_model.items().first();
+
+    if (origin) {
+        m_placingFromExisting = true;
+        m_placingOriginX = origin->x;
+        m_placingOriginY = origin->y;
+        setPlacingColor(color.isEmpty() ? origin->color : color);
+    } else {
+        m_placingFromExisting = false;
+        m_placingOriginX = 0.0;
+        m_placingOriginY = 0.0;
+        if (!color.isEmpty())
+            setPlacingColor(color);
+    }
+
+    m_placing = true;
+    emit placingChanged();
 }
 
 void Backend::cancelPlacing() {

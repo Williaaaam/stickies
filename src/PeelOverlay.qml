@@ -14,18 +14,30 @@ Window {
     property real pointerY: height / 2
     property bool pointerKnown: false
 
-    readonly property real padX: Math.round((width - backend.noteWidth) / 2)
-    readonly property real padY: Math.round(Math.max(56, height * 0.18))
+    readonly property real padX: backend.placingFromExisting
+        ? backend.placingOriginX
+        : Math.round((width - backend.noteWidth) / 2)
+    readonly property real padY: backend.placingFromExisting
+        ? backend.placingOriginY
+        : Math.round(Math.max(56, height * 0.18))
 
-    // During peel (0..1), interpolate smoothly from the pad to the pointer.
+    // Two-phase peel: first curl & lift right off the origin note (0..0.42),
+    // then glide smoothly toward the pointer (0.42..1.0).
+    readonly property real liftPhase: Math.min(1.0, peelProgress / 0.42)
+    readonly property real glidePhase: Math.max(0.0, (peelProgress - 0.42) / 0.58)
+    readonly property real easedGlide: 1.0 - Math.pow(1.0 - glidePhase, 3)
+
     readonly property real targetNoteX: clampX(pointerX - backend.noteWidth / 2)
     readonly property real targetNoteY: clampY(pointerY - backend.noteHeight / 2)
 
     readonly property real activeNoteX: peeling
-        ? padX + (targetNoteX - padX) * peelProgress
+        ? padX - 8 * Math.sin(liftPhase * Math.PI * 0.5) * (1.0 - easedGlide)
+          + (targetNoteX - padX) * easedGlide
         : targetNoteX
     readonly property real activeNoteY: peeling
-        ? padY + (targetNoteY - padY) * peelProgress - Math.sin(peelProgress * Math.PI) * 34
+        ? padY - 18 * Math.sin(liftPhase * Math.PI * 0.5) * (1.0 - easedGlide)
+          + (targetNoteY - padY) * easedGlide
+          - Math.sin(glidePhase * Math.PI) * 26
         : targetNoteY
 
     function clampX(val) {
@@ -78,8 +90,8 @@ Window {
             property: "peelProgress"
             from: 0.0
             to: 1.0
-            duration: 440
-            easing.type: Easing.OutCubic
+            duration: 520
+            easing.type: Easing.Linear
         }
         ScriptAction {
             script: overlayWin.peeling = false
@@ -155,7 +167,7 @@ Window {
             y: overlayWin.padY
             width: backend.noteWidth
             height: backend.noteHeight
-            visible: overlayWin.peeling
+            visible: overlayWin.peeling && !backend.placingFromExisting
             opacity: Math.max(0.0, 1.0 - Math.max(0.0, (overlayWin.peelProgress - 0.35) / 0.65))
             scale: 1.0 - overlayWin.peelProgress * 0.04
 
@@ -235,10 +247,10 @@ Window {
 
             // Dynamic peel curl tilt and lift scale.
             rotation: overlayWin.peeling
-                ? -6.5 * Math.sin(overlayWin.peelProgress * Math.PI) - 1.5 * overlayWin.peelProgress
+                ? -7.5 * Math.sin(overlayWin.liftPhase * Math.PI * 0.5) * (1.0 - overlayWin.easedGlide * 0.75) - 1.5 * overlayWin.easedGlide
                 : -1.5
             scale: overlayWin.peeling
-                ? 1.0 + 0.07 * Math.sin(overlayWin.peelProgress * Math.PI * 0.65)
+                ? 1.0 + 0.065 * Math.sin(overlayWin.liftPhase * Math.PI * 0.5)
                 : 1.04
 
             // Lifted shadow beneath the peeled sheet.
@@ -260,7 +272,7 @@ Window {
                 property color headerCol: backend.headerColorFor(backend.placingColor)
                 property color foldCol: backend.foldColorFor(backend.placingColor)
                 property real curlSize: overlayWin.peeling
-                    ? 18 + Math.sin(overlayWin.peelProgress * Math.PI) * 44
+                    ? 20 + Math.sin(overlayWin.liftPhase * Math.PI * 0.5) * 56 * (1.0 - overlayWin.easedGlide * 0.85)
                     : 22
 
                 onBodyColChanged: requestPaint()

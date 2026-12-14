@@ -75,6 +75,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList palette READ palette CONSTANT)
     Q_PROPERTY(bool placing READ placing NOTIFY placingChanged)
     Q_PROPERTY(QString placingColor READ placingColor WRITE setPlacingColor NOTIFY placingColorChanged)
+    Q_PROPERTY(bool placingFromExisting READ placingFromExisting NOTIFY placingChanged)
+    Q_PROPERTY(double placingOriginX READ placingOriginX NOTIFY placingChanged)
+    Q_PROPERTY(double placingOriginY READ placingOriginY NOTIFY placingChanged)
     Q_PROPERTY(QString focusedNoteId READ focusedNoteId NOTIFY focusedNoteIdChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
 
@@ -92,13 +95,16 @@ public:
     QVariantList palette() const;
     bool placing() const { return m_placing; }
     QString placingColor() const { return m_placingColor; }
+    bool placingFromExisting() const { return m_placingFromExisting; }
+    double placingOriginX() const { return m_placingOriginX; }
+    double placingOriginY() const { return m_placingOriginY; }
     QString focusedNoteId() const { return m_focusedNoteId; }
     bool canUndo() const { return !m_undoStack.isEmpty(); }
     QString storagePath() const { return m_storagePath; }
 
     void setPlacingColor(const QString &color);
 
-    Q_INVOKABLE void startPlacing(const QString &color = {});
+    Q_INVOKABLE void startPlacing(const QString &color = {}, const QString &sourceNoteId = {});
     Q_INVOKABLE void cancelPlacing();
     Q_INVOKABLE QString placeNote(double x, double y, const QString &color = {});
     Q_INVOKABLE void updateText(const QString &id, const QString &text);
@@ -135,6 +141,9 @@ private:
     QTimer m_saveDebounce;
     bool m_dirty = false;
     bool m_placing = false;
+    bool m_placingFromExisting = false;
+    double m_placingOriginX = 0.0;
+    double m_placingOriginY = 0.0;
     QString m_placingColor;
     QString m_focusedNoteId;
 };

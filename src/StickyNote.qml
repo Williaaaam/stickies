@@ -330,7 +330,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.startPlacing(noteRoot.noteColor)
+                        onClicked: backend.startPlacing(noteRoot.noteColor, noteRoot.noteId)
                     }
                 }
 

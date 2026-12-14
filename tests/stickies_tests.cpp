@@ -68,6 +68,37 @@ private slots:
         QCOMPARE(backend.notes()->data(idx, NoteModel::TextRole).toString(), QString("Keep me"));
     }
 
+    void startPlacingPeelsFromFirstExistingNote()
+    {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("notes.json"));
+
+        // With no notes yet, peel uses the default pad rather than an existing note.
+        backend.startPlacing();
+        QVERIFY(backend.placing());
+        QVERIFY(!backend.placingFromExisting());
+        backend.cancelPlacing();
+
+        // Once notes exist, peeling starts from the first existing note's position and color.
+        const QString firstId = backend.placeNote(120, 260, "#C8E9FF");
+        const QString secondId = backend.placeNote(480, 140, "#CAF3D7");
+        Q_UNUSED(firstId);
+
+        backend.startPlacing();
+        QVERIFY(backend.placing());
+        QVERIFY(backend.placingFromExisting());
+        QCOMPARE(backend.placingOriginX(), 120.0);
+        QCOMPARE(backend.placingOriginY(), 260.0);
+        QCOMPARE(backend.placingColor(), QString("#C8E9FF"));
+
+        // Passing a specific source note peels directly from that note.
+        backend.startPlacing({}, secondId);
+        QVERIFY(backend.placingFromExisting());
+        QCOMPARE(backend.placingOriginX(), 480.0);
+        QCOMPARE(backend.placingOriginY(), 140.0);
+        QCOMPARE(backend.placingColor(), QString("#CAF3D7"));
+    }
+
     void interactiveRegionTracksNotes()
     {
         QTemporaryDir dir;
