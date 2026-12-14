@@ -53,6 +53,7 @@ public:
 
     void setItems(QVector<StickyNoteData> items);
     void appendItem(const StickyNoteData &item);
+    bool replaceAt(int row, const StickyNoteData &item);
     bool removeById(const QString &id, StickyNoteData *removed = nullptr);
     bool updatePosition(const QString &id, double x, double y);
     bool updateColor(const QString &id, const QString &color);
@@ -76,6 +77,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool placing READ placing NOTIFY placingChanged)
     Q_PROPERTY(QString placingColor READ placingColor WRITE setPlacingColor NOTIFY placingColorChanged)
     Q_PROPERTY(bool placingFromExisting READ placingFromExisting NOTIFY placingChanged)
+    Q_PROPERTY(QString peelingNoteId READ peelingNoteId NOTIFY placingChanged)
+    Q_PROPERTY(QString peelingNoteText READ peelingNoteText NOTIFY placingChanged)
     Q_PROPERTY(double placingOriginX READ placingOriginX NOTIFY placingChanged)
     Q_PROPERTY(double placingOriginY READ placingOriginY NOTIFY placingChanged)
     Q_PROPERTY(QString focusedNoteId READ focusedNoteId NOTIFY focusedNoteIdChanged)
@@ -96,6 +99,8 @@ public:
     bool placing() const { return m_placing; }
     QString placingColor() const { return m_placingColor; }
     bool placingFromExisting() const { return m_placingFromExisting; }
+    QString peelingNoteId() const { return m_peelingNoteId; }
+    QString peelingNoteText() const { return m_peelingNoteText; }
     double placingOriginX() const { return m_placingOriginX; }
     double placingOriginY() const { return m_placingOriginY; }
     QString focusedNoteId() const { return m_focusedNoteId; }
@@ -142,6 +147,8 @@ private:
     bool m_dirty = false;
     bool m_placing = false;
     bool m_placingFromExisting = false;
+    QString m_peelingNoteId;
+    QString m_peelingNoteText;
     double m_placingOriginX = 0.0;
     double m_placingOriginY = 0.0;
     QString m_placingColor;

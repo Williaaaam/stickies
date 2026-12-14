@@ -12,7 +12,8 @@ Window {
     property real peelProgress: 0.0
     property real pointerX: width / 2
     property real pointerY: height / 2
-    property bool pointerKnown: false
+    property real lastPointerX: width / 2
+    property real swayAngle: 0.0
 
     readonly property real padX: backend.placingFromExisting
         ? backend.placingOriginX
@@ -21,23 +22,25 @@ Window {
         ? backend.placingOriginY
         : Math.round(Math.max(56, height * 0.18))
 
-    // Two-phase peel: first curl & lift right off the origin note (0..0.42),
-    // then glide smoothly toward the pointer (0.42..1.0).
-    readonly property real liftPhase: Math.min(1.0, peelProgress / 0.42)
-    readonly property real glidePhase: Math.max(0.0, (peelProgress - 0.42) / 0.58)
+    // Phase 1 (0.00 -> 0.56): realistic diagonal peel from bottom-right up to
+    // the top adhesive strip while anchored at (padX, padY).
+    // Phase 2 (0.56 -> 1.00): adhesive releases, sheet unfurls, lifts with a
+    // soft shadow, and glides smoothly to the pointer.
+    readonly property real peelPhase: Math.min(1.0, peelProgress / 0.56)
+    readonly property real easedPeel: peelPhase < 0.5
+        ? 2.0 * peelPhase * peelPhase
+        : 1.0 - Math.pow(-2.0 * peelPhase + 2.0, 2) / 2.0
+    readonly property real glidePhase: Math.max(0.0, (peelProgress - 0.56) / 0.44)
     readonly property real easedGlide: 1.0 - Math.pow(1.0 - glidePhase, 3)
 
     readonly property real targetNoteX: clampX(pointerX - backend.noteWidth / 2)
     readonly property real targetNoteY: clampY(pointerY - backend.noteHeight / 2)
 
     readonly property real activeNoteX: peeling
-        ? padX - 8 * Math.sin(liftPhase * Math.PI * 0.5) * (1.0 - easedGlide)
-          + (targetNoteX - padX) * easedGlide
+        ? padX + (targetNoteX - padX) * easedGlide
         : targetNoteX
     readonly property real activeNoteY: peeling
-        ? padY - 18 * Math.sin(liftPhase * Math.PI * 0.5) * (1.0 - easedGlide)
-          + (targetNoteY - padY) * easedGlide
-          - Math.sin(glidePhase * Math.PI) * 26
+        ? padY + (targetNoteY - padY) * easedGlide - Math.sin(glidePhase * Math.PI) * 28
         : targetNoteY
 
     function clampX(val) {
@@ -71,14 +74,16 @@ Window {
 
     onVisibleChanged: {
         if (visible) {
-            pointerKnown = false
             pointerX = width / 2
             pointerY = height / 2
+            lastPointerX = pointerX
+            swayAngle = 0.0
             peelProgress = 0.0
             peeling = true
             peelAnim.restart()
         } else {
             peelAnim.stop()
+            swayDecay.stop()
             peeling = false
         }
     }
@@ -90,7 +95,7 @@ Window {
             property: "peelProgress"
             from: 0.0
             to: 1.0
-            duration: 520
+            duration: 640
             easing.type: Easing.Linear
         }
         ScriptAction {
@@ -98,7 +103,19 @@ Window {
         }
     }
 
-    // Full-screen placement canvas.
+    Timer {
+        id: swayDecay
+        interval: 30
+        repeat: true
+        onTriggered: {
+            overlayWin.swayAngle *= 0.82
+            if (Math.abs(overlayWin.swayAngle) < 0.08) {
+                overlayWin.swayAngle = 0.0
+                stop()
+            }
+        }
+    }
+
     Item {
         id: overlayRoot
         anchors.fill: parent
@@ -114,10 +131,10 @@ Window {
             }
         }
 
-        // Subtle dim wash so the user immediately sees placement mode is active.
+        // Subtle dim wash so placement mode is unmistakable.
         Rectangle {
             anchors.fill: parent
-            color: "#18000000"
+            color: "#14000000"
         }
 
         MouseArea {
@@ -128,16 +145,22 @@ Window {
             cursorShape: Qt.CrossCursor
 
             onPositionChanged: function(mouse) {
-                overlayWin.pointerKnown = true
+                const dx = mouse.x - overlayWin.lastPointerX
+                overlayWin.lastPointerX = mouse.x
                 overlayWin.pointerX = mouse.x
                 overlayWin.pointerY = mouse.y
+                if (!overlayWin.peeling) {
+                    const targetSway = Math.max(-6.5, Math.min(6.5, -dx * 0.22))
+                    overlayWin.swayAngle = overlayWin.swayAngle * 0.55 + targetSway * 0.45
+                    swayDecay.restart()
+                }
             }
 
             onEntered: {
                 if (containsMouse) {
-                    overlayWin.pointerKnown = true
                     overlayWin.pointerX = mouseX
                     overlayWin.pointerY = mouseY
+                    overlayWin.lastPointerX = mouseX
                 }
             }
 
@@ -159,8 +182,9 @@ Window {
             }
         }
 
-        // The sticky note pad (stack of remaining sheets) that fades out as the
-        // first/top sheet is peeled off.
+        // Default pad stack shown only when peeling the very first note on an
+        // empty desktop (when peeling an existing note, the real fresh note is
+        // already revealed underneath on the desktop).
         Item {
             id: stickyPad
             x: overlayWin.padX
@@ -168,49 +192,34 @@ Window {
             width: backend.noteWidth
             height: backend.noteHeight
             visible: overlayWin.peeling && !backend.placingFromExisting
-            opacity: Math.max(0.0, 1.0 - Math.max(0.0, (overlayWin.peelProgress - 0.35) / 0.65))
-            scale: 1.0 - overlayWin.peelProgress * 0.04
+            opacity: Math.max(0.0, 1.0 - overlayWin.easedGlide * 1.4)
 
-            // Bottom sheet of the pad.
             Rectangle {
-                x: 6
-                y: 8
-                width: parent.width
-                height: parent.height
+                x: 6; y: 8
+                width: parent.width; height: parent.height
                 color: backend.foldColorFor(backend.placingColor)
-                border.color: "#22000000"
-                border.width: 1
+                border.color: "#22000000"; border.width: 1
             }
-
-            // Second sheet of the pad.
             Rectangle {
-                x: 3
-                y: 4
-                width: parent.width
-                height: parent.height
+                x: 3; y: 4
+                width: parent.width; height: parent.height
                 color: backend.headerColorFor(backend.placingColor)
-                border.color: "#22000000"
-                border.width: 1
+                border.color: "#22000000"; border.width: 1
             }
-
-            // Revealed next sheet waiting underneath the peeled first sheet.
             Rectangle {
                 anchors.fill: parent
                 color: backend.placingColor
-                border.color: "#1f000000"
-                border.width: 1
+                border.color: "#1f000000"; border.width: 1
 
                 Rectangle {
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
+                    anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
                     height: 32
                     color: backend.headerColorFor(backend.placingColor)
                 }
             }
         }
 
-        // Dashed landing preview rectangle once the note is peeled and ready to stick.
+        // Dashed landing outline once the peeled note is in hand.
         Canvas {
             visible: !overlayWin.peeling
             x: overlayWin.targetNoteX
@@ -221,14 +230,14 @@ Window {
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.reset()
-                ctx.strokeStyle = "rgba(255, 255, 255, 0.55)"
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.50)"
                 ctx.lineWidth = 1.5
                 ctx.setLineDash([6, 5])
                 ctx.strokeRect(1, 1, width - 2, height - 2)
             }
         }
 
-        // The peeled top sticky note floating in hand as it moves to its spot.
+        // The peeling & carried sticky note (carries the original note's text).
         Item {
             id: peeledSheet
             x: overlayWin.activeNoteX
@@ -238,101 +247,284 @@ Window {
 
             Behavior on x {
                 enabled: !overlayWin.peeling
-                NumberAnimation { duration: 45; easing.type: Easing.OutQuad }
+                NumberAnimation { duration: 40; easing.type: Easing.OutQuad }
             }
             Behavior on y {
                 enabled: !overlayWin.peeling
-                NumberAnimation { duration: 45; easing.type: Easing.OutQuad }
+                NumberAnimation { duration: 40; easing.type: Easing.OutQuad }
             }
 
-            // Dynamic peel curl tilt and lift scale.
+            // Natural lift and paper sway while carrying.
             rotation: overlayWin.peeling
-                ? -7.5 * Math.sin(overlayWin.liftPhase * Math.PI * 0.5) * (1.0 - overlayWin.easedGlide * 0.75) - 1.5 * overlayWin.easedGlide
-                : -1.5
-            scale: overlayWin.peeling
-                ? 1.0 + 0.065 * Math.sin(overlayWin.liftPhase * Math.PI * 0.5)
-                : 1.04
-
-            // Lifted shadow beneath the peeled sheet.
-            Rectangle {
-                anchors.fill: parent
-                anchors.topMargin: 14
-                anchors.leftMargin: 8
-                anchors.rightMargin: -8
-                anchors.bottomMargin: -14
-                color: "#44000000"
-                radius: 2
+                ? -4.5 * Math.sin(overlayWin.glidePhase * Math.PI) - 1.2 * overlayWin.easedGlide
+                : -1.2 + overlayWin.swayAngle
+            Behavior on rotation {
+                enabled: !overlayWin.peeling
+                NumberAnimation { duration: 70; easing.type: Easing.OutQuad }
             }
 
-            // Dynamic curled-corner sheet rendering.
+            scale: overlayWin.peeling
+                ? 1.0 + 0.055 * overlayWin.easedGlide
+                : 1.045
+
+            // Generously padded Canvas so the geometrically reflected curled-back
+            // paper flap never clips as it peels diagonally across the sheet.
             Canvas {
-                id: peeledCanvas
-                anchors.fill: parent
+                id: realisticPeelCanvas
+                readonly property int pad: 150
+                x: -pad
+                y: -pad
+                width: backend.noteWidth + pad * 2
+                height: backend.noteHeight + pad * 2
+
                 property color bodyCol: backend.placingColor
                 property color headerCol: backend.headerColorFor(backend.placingColor)
                 property color foldCol: backend.foldColorFor(backend.placingColor)
-                property real curlSize: overlayWin.peeling
-                    ? 20 + Math.sin(overlayWin.liftPhase * Math.PI * 0.5) * 56 * (1.0 - overlayWin.easedGlide * 0.85)
-                    : 22
+                property string noteText: backend.peelingNoteText
+                property real peelP: overlayWin.easedPeel
+                property real glideP: overlayWin.easedGlide
+                property bool isPeeling: overlayWin.peeling
 
                 onBodyColChanged: requestPaint()
                 onHeaderColChanged: requestPaint()
                 onFoldColChanged: requestPaint()
-                onCurlSizeChanged: requestPaint()
+                onNoteTextChanged: requestPaint()
+                onPeelPChanged: requestPaint()
+                onGlidePChanged: requestPaint()
+                onIsPeelingChanged: requestPaint()
+
+                function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, maxHeight) {
+                    if (!text || text.length === 0)
+                        return
+                    ctx.fillStyle = "#1c1c1e"
+                    ctx.font = "14px 'Sans Serif'"
+                    ctx.textBaseline = "top"
+
+                    const paragraphs = text.split("\n")
+                    let cy = y
+                    for (let p = 0; p < paragraphs.length; ++p) {
+                        const words = paragraphs[p].split(" ")
+                        let line = ""
+                        for (let i = 0; i < words.length; ++i) {
+                            const test = line.length > 0 ? (line + " " + words[i]) : words[i]
+                            if (ctx.measureText(test).width > maxWidth && line.length > 0) {
+                                if (cy + lineHeight > y + maxHeight)
+                                    return
+                                ctx.fillText(line, x, cy)
+                                line = words[i]
+                                cy += lineHeight
+                            } else {
+                                line = test
+                            }
+                        }
+                        if (cy + lineHeight > y + maxHeight)
+                            return
+                        ctx.fillText(line, x, cy)
+                        cy += lineHeight
+                    }
+                }
 
                 onPaint: {
                     const ctx = getContext("2d")
                     ctx.reset()
-                    const w = width
-                    const h = height
-                    const fold = curlSize
+                    ctx.save()
+                    ctx.translate(pad, pad)
 
-                    // Sheet body with animated curled bottom-right corner.
+                    const w = backend.noteWidth
+                    const h = backend.noteHeight
+                    const headerH = 32
+
+                    // Compute diagonal fold line x + y = C.
+                    // At rest C = w + h - 22 (subtle dog-ear).
+                    // During peel phase, C sweeps from w + h - 18 down to 115
+                    // (curling diagonally up toward the top-left adhesive strip),
+                    // then during glide phase unfurls smoothly back to w + h - 22.
+                    const maxC = w + h - 20
+                    const minC = 115
+                    let C = maxC
+                    if (isPeeling) {
+                        if (glideP <= 0.001) {
+                            C = maxC - (maxC - minC) * peelP
+                        } else {
+                            C = minC + (maxC - minC) * glideP
+                        }
+                    }
+
+                    // 1. Floating drop shadow under the note (deepens once lifted).
+                    const liftAmount = isPeeling ? glideP : 1.0
+                    if (liftAmount > 0.02) {
+                        ctx.save()
+                        ctx.fillStyle = "rgba(0, 0, 0, " + (0.26 * liftAmount).toFixed(3) + ")"
+                        const ox = 8 * liftAmount
+                        const oy = 14 * liftAmount
+                        ctx.beginPath()
+                        ctx.moveTo(ox, oy)
+                        ctx.lineTo(w + ox, oy)
+                        ctx.lineTo(w + ox, h - 20 + oy)
+                        ctx.lineTo(w - 20 + ox, h + oy)
+                        ctx.lineTo(ox, h + oy)
+                        ctx.closePath()
+                        ctx.fill()
+                        ctx.restore()
+                    }
+
+                    // 2. Build the unpeeled front polygon (x + y <= C) and
+                    //    the peeled corner points (x + y > C).
+                    // Intersections of x + y = C with the rectangle [0..w, 0..h]:
+                    let pTopRight, pBottomLeft
+                    let peeledCorners = []
+
+                    if (C >= w) {
+                        // Fold line crosses right edge (x = w) and bottom edge (y = h).
+                        pTopRight = { x: w, y: C - w }
+                        pBottomLeft = { x: C - h, y: h }
+                        peeledCorners = [ { x: w, y: h } ]
+                    } else {
+                        // Fold line crosses top edge (y = 0) and left edge (x = 0).
+                        pTopRight = { x: C, y: 0 }
+                        pBottomLeft = { x: 0, y: C }
+                        peeledCorners = [
+                            { x: w, y: 0 },
+                            { x: w, y: h },
+                            { x: 0, y: h }
+                        ]
+                    }
+
+                    // 3. Cast shadow on the revealed blank sheet underneath along
+                    //    the peel crease during the peel-off phase.
+                    if (isPeeling && glideP < 0.95) {
+                        const shadowAlpha = (1.0 - glideP) * Math.min(1.0, peelP * 2.0) * 0.24
+                        if (shadowAlpha > 0.005) {
+                            ctx.save()
+                            ctx.beginPath()
+                            ctx.rect(0, 0, w, h)
+                            ctx.clip()
+
+                            const midX = (pTopRight.x + pBottomLeft.x) * 0.5
+                            const midY = (pTopRight.y + pBottomLeft.y) * 0.5
+                            const shadowSpan = 28 + peelP * 24
+                            const grad = ctx.createLinearGradient(
+                                midX, midY,
+                                midX + shadowSpan * 0.707, midY + shadowSpan * 0.707
+                            )
+                            grad.addColorStop(0.0, "rgba(0, 0, 0, " + shadowAlpha.toFixed(3) + ")")
+                            grad.addColorStop(1.0, "rgba(0, 0, 0, 0.0)")
+
+                            ctx.beginPath()
+                            ctx.moveTo(pTopRight.x, pTopRight.y)
+                            for (let i = 0; i < peeledCorners.length; ++i)
+                                ctx.lineTo(peeledCorners[i].x, peeledCorners[i].y)
+                            ctx.lineTo(pBottomLeft.x, pBottomLeft.y)
+                            ctx.closePath()
+                            ctx.fillStyle = grad
+                            ctx.fill()
+                            ctx.restore()
+                        }
+                    }
+
+                    // 4. Draw the unpeeled front side of the sticky note (clipped to x + y <= C),
+                    //    including its adhesive header strip and actual written text!
+                    ctx.save()
                     ctx.beginPath()
                     ctx.moveTo(0, 0)
-                    ctx.lineTo(w, 0)
-                    ctx.lineTo(w, h - fold)
-                    ctx.lineTo(w - fold, h)
-                    ctx.lineTo(0, h)
+                    if (C >= w) {
+                        ctx.lineTo(w, 0)
+                        ctx.lineTo(pTopRight.x, pTopRight.y)
+                        ctx.lineTo(pBottomLeft.x, pBottomLeft.y)
+                        ctx.lineTo(0, h)
+                    } else {
+                        ctx.lineTo(pTopRight.x, pTopRight.y)
+                        ctx.lineTo(pBottomLeft.x, pBottomLeft.y)
+                    }
                     ctx.closePath()
+                    ctx.clip()
+
+                    // Paper body
                     ctx.fillStyle = bodyCol
-                    ctx.fill()
+                    ctx.fillRect(0, 0, w, h)
 
-                    // Adhesive top strip.
+                    // Adhesive top strip
                     ctx.fillStyle = headerCol
-                    ctx.fillRect(0, 0, w, 32)
+                    ctx.fillRect(0, 0, w, headerH)
 
-                    // Animated peel curl flap.
+                    // Hairline under header
+                    ctx.fillStyle = "rgba(0, 0, 0, 0.06)"
+                    ctx.fillRect(0, headerH, w, 1)
+
+                    // Actual written text (or faint guide lines if blank)
+                    if (noteText && noteText.length > 0) {
+                        drawWrappedText(ctx, noteText, 12, headerH + 8, w - 24, 19, h - headerH - 20)
+                    } else {
+                        ctx.fillStyle = "rgba(28, 28, 30, 0.14)"
+                        ctx.fillRect(16, 48, (w - 40) * 0.76, 4)
+                        ctx.fillRect(16, 62, (w - 40) * 0.54, 4)
+                    }
+
+                    // Subtle paper border
+                    ctx.strokeStyle = "rgba(0, 0, 0, 0.10)"
+                    ctx.lineWidth = 1
+                    ctx.strokeRect(0.5, 0.5, w - 1, h - 1)
+                    ctx.restore()
+
+                    // 5. Geometrically reflect the peeled corners across x + y = C
+                    //    to render the curled-back paper underside with realistic
+                    //    paper-bend shading and drop shadow!
+                    const reflected = []
+                    for (let i = 0; i < peeledCorners.length; ++i) {
+                        reflected.push({
+                            x: C - peeledCorners[i].y,
+                            y: C - peeledCorners[i].x
+                        })
+                    }
+
+                    // Soft drop shadow cast by the curled-back flap onto the front sheet.
+                    ctx.save()
                     ctx.beginPath()
-                    ctx.moveTo(w - fold, h - fold)
-                    ctx.lineTo(w, h - fold)
-                    ctx.lineTo(w - fold, h)
+                    ctx.moveTo(pTopRight.x - 4, pTopRight.y - 4)
+                    for (let i = 0; i < reflected.length; ++i)
+                        ctx.lineTo(reflected[i].x - 5, reflected[i].y - 5)
+                    ctx.lineTo(pBottomLeft.x - 4, pBottomLeft.y - 4)
                     ctx.closePath()
-                    ctx.fillStyle = foldCol
+                    ctx.fillStyle = "rgba(0, 0, 0, " + (0.14 + 0.08 * (1.0 - glideP)).toFixed(3) + ")"
+                    ctx.fill()
+                    ctx.restore()
+
+                    // Curled-back paper underside polygon with curved highlight gradient.
+                    ctx.save()
+                    ctx.beginPath()
+                    ctx.moveTo(pTopRight.x, pTopRight.y)
+                    for (let i = 0; i < reflected.length; ++i)
+                        ctx.lineTo(reflected[i].x, reflected[i].y)
+                    ctx.lineTo(pBottomLeft.x, pBottomLeft.y)
+                    ctx.closePath()
+
+                    const midX = (pTopRight.x + pBottomLeft.x) * 0.5
+                    const midY = (pTopRight.y + pBottomLeft.y) * 0.5
+                    const tip = reflected[Math.floor(reflected.length / 2)]
+                    const curlGrad = ctx.createLinearGradient(midX, midY, tip.x, tip.y)
+                    curlGrad.addColorStop(0.0, foldCol)
+                    curlGrad.addColorStop(0.24, "#ffffff")
+                    curlGrad.addColorStop(0.55, bodyCol)
+                    curlGrad.addColorStop(1.0, foldCol)
+
+                    ctx.fillStyle = curlGrad
                     ctx.fill()
 
-                    ctx.beginPath()
-                    ctx.moveTo(w - fold, h - fold)
-                    ctx.lineTo(w - fold, h)
-                    ctx.strokeStyle = "rgba(0, 0, 0, 0.16)"
+                    // Subtle matte paper tint over the white specular highlight so it
+                    // stays warm and papery rather than plastic.
+                    ctx.fillStyle = bodyCol
+                    ctx.globalAlpha = 0.55
+                    ctx.fill()
+                    ctx.globalAlpha = 1.0
+
+                    // Crisp crease edge along the paper roll.
+                    ctx.strokeStyle = "rgba(0, 0, 0, 0.14)"
                     ctx.lineWidth = 1
                     ctx.stroke()
+                    ctx.restore()
+
+                    ctx.restore()
                 }
-            }
-
-            // Subtle placeholder lines on the fresh note.
-            Column {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.topMargin: 48
-                anchors.leftMargin: 16
-                anchors.rightMargin: 24
-                spacing: 10
-                opacity: 0.22
-
-                Rectangle { width: parent.width * 0.78; height: 4; radius: 2; color: "#1c1c1e" }
-                Rectangle { width: parent.width * 0.56; height: 4; radius: 2; color: "#1c1c1e" }
             }
         }
 
@@ -349,7 +541,6 @@ Window {
             border.width: 1
             border.color: "#33ffffff"
 
-            // Swallow clicks on the HUD so picking a color doesn't place the note.
             MouseArea {
                 anchors.fill: parent
                 hoverEnabled: true

@@ -105,6 +105,18 @@ void NoteModel::appendItem(const StickyNoteData &item) {
     endInsertRows();
 }
 
+bool NoteModel::replaceAt(int row, const StickyNoteData &item) {
+    if (row < 0 || row >= m_items.size())
+        return false;
+    beginRemoveRows(QModelIndex(), row, row);
+    m_items.removeAt(row);
+    endRemoveRows();
+    beginInsertRows(QModelIndex(), row, row);
+    m_items.insert(row, item);
+    endInsertRows();
+    return true;
+}
+
 bool NoteModel::removeById(const QString &id, StickyNoteData *removed) {
     const int row = indexOfId(id);
     if (row < 0)
@@ -207,7 +219,8 @@ void Backend::setPlacingColor(const QString &color) {
 
 void Backend::startPlacing(const QString &color, const QString &sourceNoteId) {
     // Peel directly from the specified note, or from the first existing note on
-    // the desktop when one exists. Fall back to the center pad only when empty.
+    // the desktop when one exists. The peeled sheet carries that note's text,
+    // leaving a fresh blank note underneath in its place.
     const StickyNoteData *origin = nullptr;
     if (!sourceNoteId.isEmpty()) {
         const int idx = m_model.indexOfId(sourceNoteId);
@@ -219,11 +232,15 @@ void Backend::startPlacing(const QString &color, const QString &sourceNoteId) {
 
     if (origin) {
         m_placingFromExisting = true;
+        m_peelingNoteId = origin->id;
+        m_peelingNoteText = origin->text;
         m_placingOriginX = origin->x;
         m_placingOriginY = origin->y;
         setPlacingColor(color.isEmpty() ? origin->color : color);
     } else {
         m_placingFromExisting = false;
+        m_peelingNoteId.clear();
+        m_peelingNoteText.clear();
         m_placingOriginX = 0.0;
         m_placingOriginY = 0.0;
         if (!color.isEmpty())
@@ -238,34 +255,63 @@ void Backend::cancelPlacing() {
     if (!m_placing)
         return;
     m_placing = false;
+    m_placingFromExisting = false;
+    m_peelingNoteId.clear();
+    m_peelingNoteText.clear();
     emit placingChanged();
 }
 
 QString Backend::placeNote(double x, double y, const QString &color) {
-    StickyNoteData note;
-    note.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    note.text = QString();
-    note.color = NoteModel::colorSpecFor(color.isEmpty() ? m_placingColor : color).body;
-    note.x = std::round(x);
-    note.y = std::round(y);
-    note.zIndex = nextZIndex();
-    note.rotation = subtleRotationFor(note.id);
-    note.createdAt = QDateTime::currentMSecsSinceEpoch();
+    const QString chosenColor = NoteModel::colorSpecFor(color.isEmpty() ? m_placingColor : color).body;
 
-    m_model.appendItem(note);
-    m_focusedNoteId = note.id;
+    StickyNoteData placed;
+    placed.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    placed.text = m_placingFromExisting ? m_peelingNoteText : QString();
+    placed.color = chosenColor;
+    placed.x = std::round(x);
+    placed.y = std::round(y);
+    placed.zIndex = nextZIndex();
+    placed.rotation = subtleRotationFor(placed.id);
+    placed.createdAt = QDateTime::currentMSecsSinceEpoch();
 
-    if (m_placing) {
-        m_placing = false;
-        emit placingChanged();
+    QString nextFocusId = placed.id;
+
+    if (m_placingFromExisting) {
+        // Leave a fresh blank note in the exact spot of the note that was peeled
+        // off, so the user can write on or move the newly revealed sheet.
+        const int sourceRow = m_model.indexOfId(m_peelingNoteId);
+        if (sourceRow >= 0) {
+            const StickyNoteData orig = m_model.items().at(sourceRow);
+            StickyNoteData freshUnderneath;
+            freshUnderneath.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            freshUnderneath.text = QString();
+            freshUnderneath.color = orig.color;
+            freshUnderneath.x = orig.x;
+            freshUnderneath.y = orig.y;
+            freshUnderneath.zIndex = orig.zIndex;
+            freshUnderneath.rotation = orig.rotation;
+            freshUnderneath.createdAt = QDateTime::currentMSecsSinceEpoch();
+            m_model.replaceAt(sourceRow, freshUnderneath);
+            nextFocusId = freshUnderneath.id;
+        }
     }
+
+    m_model.appendItem(placed);
+    m_focusedNoteId = nextFocusId;
+
+    m_placing = false;
+    m_placingFromExisting = false;
+    m_peelingNoteId.clear();
+    m_peelingNoteText.clear();
+
+    emit placingChanged();
     emit countChanged();
     emit focusedNoteIdChanged();
     emit regionsChanged();
 
     m_dirty = true;
     saveNow();
-    return note.id;
+    return placed.id;
 }
 
 void Backend::updateText(const QString &id, const QString &text) {

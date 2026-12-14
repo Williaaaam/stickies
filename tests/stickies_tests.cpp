@@ -68,7 +68,7 @@ private slots:
         QCOMPARE(backend.notes()->data(idx, NoteModel::TextRole).toString(), QString("Keep me"));
     }
 
-    void startPlacingPeelsFromFirstExistingNote()
+    void startPlacingPeelsWrittenNoteAndLeavesFreshBlankOne()
     {
         QTemporaryDir dir;
         Backend backend(dir.filePath("notes.json"));
@@ -79,24 +79,42 @@ private slots:
         QVERIFY(!backend.placingFromExisting());
         backend.cancelPlacing();
 
-        // Once notes exist, peeling starts from the first existing note's position and color.
+        // Place a first note and write on it.
         const QString firstId = backend.placeNote(120, 260, "#C8E9FF");
-        const QString secondId = backend.placeNote(480, 140, "#CAF3D7");
-        Q_UNUSED(firstId);
+        backend.updateText(firstId, "Finish report");
 
+        // Starting a peel lifts the written note from (120, 260) with its text.
         backend.startPlacing();
         QVERIFY(backend.placing());
         QVERIFY(backend.placingFromExisting());
+        QCOMPARE(backend.peelingNoteId(), firstId);
+        QCOMPARE(backend.peelingNoteText(), QString("Finish report"));
         QCOMPARE(backend.placingOriginX(), 120.0);
         QCOMPARE(backend.placingOriginY(), 260.0);
         QCOMPARE(backend.placingColor(), QString("#C8E9FF"));
 
-        // Passing a specific source note peels directly from that note.
-        backend.startPlacing({}, secondId);
-        QVERIFY(backend.placingFromExisting());
-        QCOMPARE(backend.placingOriginX(), 480.0);
-        QCOMPARE(backend.placingOriginY(), 140.0);
-        QCOMPARE(backend.placingColor(), QString("#CAF3D7"));
+        // Canceling keeps the original written note untouched.
+        backend.cancelPlacing();
+        QCOMPARE(backend.count(), 1);
+        QCOMPARE(backend.notes()->data(backend.notes()->index(0, 0), NoteModel::TextRole).toString(),
+                 QString("Finish report"));
+
+        // Peeling and placing at (520, 340) moves the written note there and
+        // leaves a fresh blank note in its original spot (120, 260).
+        backend.startPlacing();
+        const QString movedId = backend.placeNote(520, 340);
+        QCOMPARE(backend.count(), 2);
+
+        const QModelIndex freshIdx = backend.notes()->index(0, 0);
+        QCOMPARE(backend.notes()->data(freshIdx, NoteModel::TextRole).toString(), QString(""));
+        QCOMPARE(backend.notes()->data(freshIdx, NoteModel::XRole).toDouble(), 120.0);
+        QCOMPARE(backend.notes()->data(freshIdx, NoteModel::YRole).toDouble(), 260.0);
+
+        const QModelIndex movedIdx = backend.notes()->index(1, 0);
+        QCOMPARE(backend.notes()->data(movedIdx, NoteModel::IdRole).toString(), movedId);
+        QCOMPARE(backend.notes()->data(movedIdx, NoteModel::TextRole).toString(), QString("Finish report"));
+        QCOMPARE(backend.notes()->data(movedIdx, NoteModel::XRole).toDouble(), 520.0);
+        QCOMPARE(backend.notes()->data(movedIdx, NoteModel::YRole).toDouble(), 340.0);
     }
 
     void interactiveRegionTracksNotes()

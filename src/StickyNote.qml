@@ -24,6 +24,7 @@ Item {
 
     readonly property bool isHovered: hoverHandler.hovered || dragArea.containsMouse || colorPickerOpen
     readonly property bool isFocused: editor.activeFocus
+    readonly property bool isBeingPeeled: backend.placing && backend.peelingNoteId === noteId
 
     width: backend.noteWidth
     height: backend.noteHeight
@@ -379,6 +380,7 @@ Item {
             contentWidth: width
             contentHeight: Math.max(height, editor.paintedHeight + 8)
             boundsBehavior: Flickable.StopAtBounds
+            opacity: noteRoot.isBeingPeeled ? 0.0 : 1.0
 
             TextEdit {
                 id: editor
