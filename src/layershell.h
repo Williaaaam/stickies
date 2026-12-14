@@ -27,4 +27,5 @@ private:
     QQuickWindow *m_board = nullptr;
     QQuickWindow *m_overlay = nullptr;
     bool m_useLayerShell = false;
+    bool m_useNativeDesktop = false;
 };

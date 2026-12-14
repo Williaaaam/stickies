@@ -1,0 +1,112 @@
+name: Build Windows & macOS Executables
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.*"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtshadertools
+
+      - name: Configure & Build
+        shell: cmd
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+
+      - name: Run Tests
+        shell: cmd
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package Portable Windows App
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/Stickies | Out-Null
+          Copy-Item build/Stickies.exe dist/Stickies/Stickies.exe
+          windeployqt --release --qmldir src --no-translations dist/Stickies/Stickies.exe
+          Compress-Archive -Path dist/Stickies/* -DestinationPath Stickies-windows-x64.zip -Force
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stickies-windows-x64
+          path: Stickies-windows-x64.zip
+
+  build-macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.*"
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtshadertools
+
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+
+      - name: Run Tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Bundle & Create DMG
+        run: |
+          macdeployqt build/Stickies.app -qmldir=src
+          codesign --force --deep --sign - build/Stickies.app
+          mkdir -p dist/dmg
+          cp -R build/Stickies.app dist/dmg/
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname "Stickies" -srcfolder dist/dmg -ov -format UDZO Stickies-macos-arm64.dmg
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stickies-macos-arm64
+          path: Stickies-macos-arm64.dmg
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/Stickies-windows-x64.zip
+            artifacts/Stickies-macos-arm64.dmg

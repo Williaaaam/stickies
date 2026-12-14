@@ -90,8 +90,12 @@ void Theme::reload() {
     // A theme switch replaces symlinks and files, so watch the parents too and
     // re-arm after every change.
     QString ancestor = m_directory;
-    while (!QFileInfo::exists(ancestor) && ancestor != "/")
-        ancestor = QFileInfo(ancestor).absolutePath();
+    while (!QFileInfo::exists(ancestor)) {
+        const QString parent = QFileInfo(ancestor).absolutePath();
+        if (parent == ancestor || parent.isEmpty())
+            break;
+        ancestor = parent;
+    }
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
                            m_directory + "/theme", m_directory + "/theme/colors.toml"};
     candidates.removeDuplicates();

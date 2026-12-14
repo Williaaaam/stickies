@@ -3,6 +3,7 @@
         <file alias="Main.qml">Main.qml</file>
         <file alias="StickyNote.qml">StickyNote.qml</file>
         <file alias="PeelOverlay.qml">PeelOverlay.qml</file>
+        <file alias="icons/stickies.png">icons/stickies.png</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
     </qresource>

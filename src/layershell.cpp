@@ -1,7 +1,14 @@
 #include "layershell.h"
 #include "backend.h"
 
+#ifdef HAVE_LAYERSHELL
 #include <LayerShellQt/Window>
+#endif
+
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+#include "platform_desktop.h"
+#endif
+
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QRegion>
@@ -10,13 +17,23 @@
 LayerShellController::LayerShellController(Backend *backend, bool forceWindowMode, QObject *parent)
     : QObject(parent),
       m_backend(backend),
-      m_useLayerShell(!forceWindowMode && QGuiApplication::platformName().startsWith("wayland")) {
+#ifdef HAVE_LAYERSHELL
+      m_useLayerShell(!forceWindowMode && QGuiApplication::platformName().startsWith("wayland")),
+#else
+      m_useLayerShell(false),
+#endif
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+      m_useNativeDesktop(!forceWindowMode)
+#else
+      m_useNativeDesktop(false)
+#endif
+{
     connect(m_backend, &Backend::regionsChanged, this, &LayerShellController::updateBoardMask);
     connect(m_backend, &Backend::placingChanged, this, &LayerShellController::syncOverlayVisibility);
 }
 
 QScreen *LayerShellController::preferredLaptopScreen() {
-    // Prefer the built-in laptop panel (eDP-*) so notes always stay anchored
+    // Prefer the built-in laptop panel (eDP-* on Linux) so notes stay anchored
     // to the laptop background even when an external display is connected.
     for (QScreen *screen : QGuiApplication::screens()) {
         if (screen && screen->name().startsWith("eDP", Qt::CaseInsensitive))
@@ -35,11 +52,24 @@ void LayerShellController::attachBoard(QQuickWindow *window) {
     if (m_useLayerShell) {
         configureBoardLayer(m_board);
         updateBoardMask();
+    } else if (m_useNativeDesktop) {
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        platformConfigureBoardWindow(m_board, preferredLaptopScreen());
+#endif
     } else {
         m_board->resize(1280, 800);
     }
 
     m_board->show();
+
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    if (m_useNativeDesktop) {
+        platformApplyBoardWindowNative(m_board);
+#ifdef Q_OS_WIN
+        updateBoardMask();
+#endif
+    }
+#endif
 }
 
 void LayerShellController::attachOverlay(QQuickWindow *window) {
@@ -51,6 +81,10 @@ void LayerShellController::attachOverlay(QQuickWindow *window) {
 
     if (m_useLayerShell) {
         configureOverlayLayer(m_overlay);
+    } else if (m_useNativeDesktop) {
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        platformConfigureOverlayWindow(m_overlay, preferredLaptopScreen());
+#endif
     } else {
         m_overlay->resize(1280, 800);
     }
@@ -59,6 +93,7 @@ void LayerShellController::attachOverlay(QQuickWindow *window) {
 }
 
 void LayerShellController::configureBoardLayer(QQuickWindow *window) {
+#ifdef HAVE_LAYERSHELL
     QScreen *screen = preferredLaptopScreen();
     if (screen)
         window->setScreen(screen);
@@ -77,9 +112,13 @@ void LayerShellController::configureBoardLayer(QQuickWindow *window) {
     layerWin->setScope(QStringLiteral("stickies-board"));
     if (screen)
         layerWin->setScreen(screen);
+#else
+    Q_UNUSED(window);
+#endif
 }
 
 void LayerShellController::configureOverlayLayer(QQuickWindow *window) {
+#ifdef HAVE_LAYERSHELL
     QScreen *screen = preferredLaptopScreen();
     if (screen)
         window->setScreen(screen);
@@ -98,10 +137,18 @@ void LayerShellController::configureOverlayLayer(QQuickWindow *window) {
     layerWin->setScope(QStringLiteral("stickies-peel"));
     if (screen)
         layerWin->setScreen(screen);
+#else
+    Q_UNUSED(window);
+#endif
 }
 
 void LayerShellController::updateBoardMask() {
-    if (!m_board || !m_useLayerShell)
+#if defined(Q_OS_WIN)
+    const bool needsMask = m_useNativeDesktop;
+#else
+    const bool needsMask = m_useLayerShell;
+#endif
+    if (!m_board || !needsMask)
         return;
 
     QRegion region = m_backend->interactiveRegion(14);
@@ -118,13 +165,30 @@ void LayerShellController::syncOverlayVisibility() {
         return;
 
     if (m_backend->placing()) {
+#ifdef HAVE_LAYERSHELL
         if (m_useLayerShell) {
             if (QScreen *screen = preferredLaptopScreen()) {
                 m_overlay->setScreen(screen);
                 LayerShellQt::Window::get(m_overlay)->setScreen(screen);
             }
         }
+#endif
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        if (m_useNativeDesktop) {
+            if (QScreen *screen = preferredLaptopScreen()) {
+                m_overlay->setScreen(screen);
+                m_overlay->setGeometry(screen->availableGeometry());
+            }
+        }
+#endif
         m_overlay->show();
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        if (m_useNativeDesktop) {
+            platformApplyOverlayWindowNative(m_overlay);
+            platformActivateOverlayWindow(m_overlay);
+            return;
+        }
+#endif
         m_overlay->requestActivate();
     } else {
         m_overlay->hide();

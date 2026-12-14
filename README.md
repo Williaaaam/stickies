@@ -22,8 +22,26 @@ Desktop sticky notes for Omarchy that stay stuck on your laptop background, behi
 
 ## Building & Installing
 
+### Linux (Omarchy / Arch)
+
 ```sh
 ./bin/build
 ./bin/test
 ./bin/install
+```
+
+### macOS & Windows Executables (GitHub Actions)
+
+Push this repository to GitHub (or tag a release like `v0.1.0`) to automatically build native executables via [`.github/workflows/release.yml`](.github/workflows/release.yml):
+
+- **Windows**: `Stickies-windows-x64.zip` — unzip and run `Stickies.exe`. Click the system tray icon to peel a new sticky note.
+- **macOS (Apple Silicon)**: `Stickies-macos-arm64.dmg` — drag `Stickies.app` to Applications. Click the menu bar icon to peel a new sticky note. (On first launch of an ad-hoc signed app, right-click `Stickies.app` → **Open**.)
+
+### Building Locally on macOS or Windows
+
+Install Qt 6 (with `QtQuick` and `QtQuickControls2`) and CMake, then run:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
 ```
